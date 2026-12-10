@@ -53,3 +53,4 @@ Every feature `<module>` maps 1-to-1 across backend and frontend:
 - [docs/11-roadmap.md](docs/11-roadmap.md) — 16-week development roadmap
 - [docs/13-runbooks-and-deployment.md](docs/13-runbooks-and-deployment.md) — Deployment checklist, backup/restore runbook, secret rotation, dead-letter job recovery, model cards & known limitations
 # Inventory_Management_System
+# Inventory_Management_System
