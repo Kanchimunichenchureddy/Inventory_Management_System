@@ -1,0 +1,47 @@
+# --- secrets & local state -------------------------------------------------
+.env
+.env.*
+!.env.example
+.tmp/
+*.local
+*.db
+*.db-shm
+*.db-wal
+dump.rdb
+backend/uploads/
+backups/
+
+# --- python ----------------------------------------------------------------
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+*.egg-info/
+build/
+dist/
+.mlflow/
+
+# --- node ------------------------------------------------------------------
+node_modules/
+frontend/dist/
+frontend/coverage/
+playwright-report/
+test-results/
+*.tsbuildinfo
+
+# --- editors / os ----------------------------------------------------------
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# --- model artifacts -------------------------------------------------------
+ml/artifacts/
+*.pt
+*.onnx

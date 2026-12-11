@@ -1,0 +1,248 @@
+.sales-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.pos-grid {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+  gap: 1rem;
+}
+
+@media (max-width: 960px) {
+  .pos-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.pos-pane {
+  background: var(--bg-subtle);
+  border-radius: var(--radius-md);
+  padding: 0.9rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.pos-scan-bar,
+.history-filters {
+  display: flex;
+  gap: 0.55rem;
+}
+
+.pos-scan-bar input,
+.history-filters input,
+.history-filters select,
+.cart-checkout-row input,
+.cart-checkout-row select,
+.void-dialog input {
+  flex: 1;
+  padding: 0.52rem 0.7rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-size: 0.86rem;
+}
+
+.quick-pick-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+  gap: 0.5rem;
+}
+
+.quick-pick-btn {
+  text-align: left;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.quick-pick-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.quick-pick-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.pick-name {
+  font-weight: 600;
+  font-size: 0.85rem;
+}
+
+.pick-meta {
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+}
+
+.cart-box {
+  background: var(--bg-card);
+  border-radius: 8px;
+  padding: 0.8rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.cart-box h4 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.cart-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.cart-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+}
+
+.cart-qty-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.cart-line-total {
+  font-weight: 700;
+  min-width: 58px;
+  text-align: right;
+}
+
+.cart-totals {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--border-color);
+  font-size: 0.86rem;
+}
+
+.cart-checkout-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.txn-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.txn-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.6rem 0.75rem;
+  background: var(--bg-card);
+  border-radius: var(--radius-md);
+}
+
+.voided-item {
+  opacity: 0.65;
+}
+
+.txn-meta {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.txn-right {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.txn-amount.positive {
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.sale-detail-box,
+.void-dialog {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  padding: 0.85rem;
+  font-size: 0.84rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.detail-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.detail-actions {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.detail-meta {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.invoice-items-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.83rem;
+}
+
+.invoice-items-table th,
+.invoice-items-table td {
+  text-align: left;
+  padding: 0.4rem 0.35rem;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.invoice-items-table th {
+  font-size: 0.74rem;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.detail-summary {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding-top: 0.45rem;
+  color: var(--text-primary);
+  font-size: 0.84rem;
+}
+
+.void-actions {
+  display: flex;
+  gap: 0.5rem;
+}

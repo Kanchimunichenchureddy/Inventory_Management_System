@@ -1,0 +1,133 @@
+.inventory-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.reconcile-banner {
+  padding: 0.6rem 0.85rem;
+  border-radius: var(--radius-md);
+  font-size: 0.86rem;
+  margin-bottom: 0.9rem;
+}
+
+.reconcile-banner.clean {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.reconcile-banner.drift {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.adjustment-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0.65rem;
+  margin-bottom: 0.9rem;
+}
+
+.adjustment-form input,
+.adjustment-form select,
+.inventory-filters select {
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-page);
+  color: var(--text-primary);
+  font-size: 0.88rem;
+}
+
+.inventory-filters {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.inventory-grid {
+  display: grid;
+  grid-template-columns: 1fr 1.5fr;
+  gap: 1rem;
+}
+
+@media (max-width: 960px) {
+  .inventory-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.inventory-pane {
+  background: var(--bg-subtle);
+  border-radius: var(--radius-md);
+  padding: 0.9rem;
+}
+
+.inventory-pane h4 {
+  margin: 0 0 0.65rem;
+  font-size: 0.95rem;
+}
+
+.stock-level-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.stock-level-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  background: var(--bg-card);
+  padding: 0.55rem 0.75rem;
+  border-radius: 8px;
+}
+
+.ledger-wrap {
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.ledger-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+}
+
+.ledger-table th,
+.ledger-table td {
+  text-align: left;
+  padding: 0.5rem 0.4rem;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.movement-type {
+  font-size: 0.76rem;
+  padding: 0.15rem 0.45rem;
+  border-radius: 6px;
+  background: var(--bg-card);
+  font-weight: 600;
+}
+
+.delta-pos {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.delta-neg {
+  color: var(--danger);
+  font-weight: 700;
+}
+
+.ledger-reason {
+  color: var(--text-secondary);
+}

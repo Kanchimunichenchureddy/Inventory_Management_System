@@ -1,0 +1,188 @@
+# ShopSight AI — local development stack (doc 04 §9).
+#
+# `docker compose up` gives a working shell: API on :8000, SPA on :5173,
+# MySQL, Redis, MinIO (S3 API) and MailHog.
+#
+# Migrations are NOT run on API start: N workers racing `alembic upgrade`
+# corrupts schema history. Run them explicitly:
+#     docker compose run --rm migrate
+#
+# Images are pinned to MySQL 8.0 because that is the deployment target; local
+# validation happened on 9.5 (see docs/05-database.md §10).
+
+name: shopsight
+
+services:
+  db:
+    image: mysql:8.0
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --default-time-zone=+00:00
+      - --max-connections=200
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-root}
+      MYSQL_DATABASE: ${DB_NAME:-shopsight}
+      MYSQL_USER: ${DB_USER:-shopsight}
+      MYSQL_PASSWORD: ${DB_PASSWORD:-shopsight}
+    ports:
+      - "${DB_PORT:-3306}:3306"
+    volumes:
+      - db-data:/var/lib/mysql
+    healthcheck:
+      # `mysqladmin ping` succeeds while the entrypoint is still initialising,
+      # so check a real query against the app database instead.
+      test:
+        [
+          "CMD-SHELL",
+          "mysql --protocol=TCP -h 127.0.0.1 -u$$MYSQL_USER -p$$MYSQL_PASSWORD -e 'SELECT 1' $$MYSQL_DATABASE",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${STORAGE_ACCESS_KEY:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${STORAGE_SECRET_KEY:-minioadmin}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio-data:/data
+    # No healthcheck: the MinIO image ships neither curl nor wget, so a probe
+    # would be a lie. minio-init waits for the endpoint itself.
+
+  # One-shot: creates the bucket so the API never has to learn how.
+  minio-init:
+    image: minio/mc:latest
+    depends_on:
+      - minio
+    entrypoint: >
+      /bin/sh -c "
+      until mc alias set local http://minio:9000 $${MINIO_ROOT_USER} $${MINIO_ROOT_PASSWORD}; do
+        echo 'waiting for minio...'; sleep 2;
+      done;
+      mc mb --ignore-existing local/$${STORAGE_BUCKET};
+      echo 'bucket ready: '$${STORAGE_BUCKET}
+      "
+    environment:
+      MINIO_ROOT_USER: ${STORAGE_ACCESS_KEY:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${STORAGE_SECRET_KEY:-minioadmin}
+      STORAGE_BUCKET: ${STORAGE_BUCKET:-shopsight}
+
+  mailhog:
+    image: mailhog/mailhog:latest
+    ports:
+      - "1025:1025" # SMTP
+      - "8025:8025" # web UI
+
+  api:
+    build:
+      context: ./backend
+    command: >
+      uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    environment:
+      APP_ENV: ${APP_ENV:-local}
+      APP_DEBUG: ${APP_DEBUG:-true}
+      APP_LOG_LEVEL: ${APP_LOG_LEVEL:-INFO}
+      APP_CORS_ORIGINS: ${APP_CORS_ORIGINS:-http://localhost:5173}
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_USER: ${DB_USER:-shopsight}
+      DB_PASSWORD: ${DB_PASSWORD:-shopsight}
+      DB_NAME: ${DB_NAME:-shopsight}
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env (openssl rand -hex 32)}
+      STORAGE_ENDPOINT: http://minio:9000
+      STORAGE_PUBLIC_ENDPOINT: ${STORAGE_PUBLIC_ENDPOINT:-http://localhost:9000}
+      STORAGE_ACCESS_KEY: ${STORAGE_ACCESS_KEY:-minioadmin}
+      STORAGE_SECRET_KEY: ${STORAGE_SECRET_KEY:-minioadmin}
+      STORAGE_BUCKET: ${STORAGE_BUCKET:-shopsight}
+      EMAIL_HOST: mailhog
+      EMAIL_PORT: 1025
+      LLM_PROVIDER: ${LLM_PROVIDER:-none}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    volumes:
+      # Source mount for --reload; the image is installed editable, so edits
+      # take effect without a rebuild.
+      - ./backend:/app
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).status == 200 else 1)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  # Explicit release step: `docker compose run --rm migrate`
+  migrate:
+    build:
+      context: ./backend
+    profiles: ["tools"]
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_USER: ${DB_USER:-shopsight}
+      DB_PASSWORD: ${DB_PASSWORD:-shopsight}
+      DB_NAME: ${DB_NAME:-shopsight}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env (openssl rand -hex 32)}
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./backend:/app
+
+  frontend:
+    image: node:22-alpine
+    working_dir: /app
+    command: sh -c "npm install --no-audit --no-fund && npm run dev -- --host 0.0.0.0"
+    environment:
+      # Inside compose the API is `api:8000`; the browser talks to Vite's proxy,
+      # so the SPA still uses one origin and cookies behave as in production.
+      VITE_PROXY_TARGET: http://api:8000
+      VITE_API_URL: ${VITE_API_URL:-/api/v1}
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./frontend:/app
+      # Named volume keeps the container's node_modules from being shadowed by
+      # the host's (different platform, different binaries).
+      - frontend-node-modules:/app/node_modules
+    depends_on:
+      - api
+
+volumes:
+  db-data:
+  redis-data:
+  minio-data:
+  frontend-node-modules:

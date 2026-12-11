@@ -1,0 +1,157 @@
+.dash-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.active-period {
+  background: var(--accent) !important;
+  color: #ffffff !important;
+  border-color: var(--accent) !important;
+}
+
+.dash-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 0.85rem;
+  margin-bottom: 1rem;
+}
+
+.dash-kpi {
+  background: var(--bg-subtle);
+  border-radius: var(--radius-md);
+  padding: 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.kpi-val {
+  font-size: 1.25rem;
+}
+
+.kpi-val.positive {
+  color: var(--accent);
+}
+
+.kpi-val.warning {
+  color: var(--warning);
+}
+
+.kpi-val.negative {
+  color: var(--danger);
+}
+
+.kpi-sub {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.delta-badge {
+  display: inline-block;
+  width: fit-content;
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 0.15rem 0.45rem;
+  border-radius: 6px;
+}
+
+.delta-badge.up {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.delta-badge.down {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.delta-badge.neutral {
+  background: var(--bg-card);
+  color: var(--text-secondary);
+}
+
+.trend-chart-box {
+  background: var(--bg-subtle);
+  border-radius: var(--radius-md);
+  padding: 0.9rem;
+}
+
+.trend-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+  font-size: 0.86rem;
+}
+
+.trend-legend {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.legend-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+.legend-dot.rev {
+  background: var(--accent);
+}
+
+.legend-dot.spend {
+  background: var(--warning);
+}
+
+.trend-bars {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(28px, 1fr));
+  gap: 0.35rem;
+  align-items: end;
+  height: 120px;
+}
+
+.trend-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: 100%;
+  justify-content: flex-end;
+  gap: 0.25rem;
+}
+
+.bar-pair {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 92px;
+  width: 100%;
+  justify-content: center;
+}
+
+.bar {
+  width: 8px;
+  border-radius: 3px 3px 0 0;
+  transition: height 0.2s ease;
+}
+
+.rev-bar {
+  background: var(--accent);
+}
+
+.spend-bar {
+  background: var(--warning);
+}
+
+.bar-date {
+  font-size: 0.68rem;
+  color: var(--text-secondary);
+}
