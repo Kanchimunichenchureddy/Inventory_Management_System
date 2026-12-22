@@ -56,6 +56,7 @@ export default function Products({ refreshKey, activeRole, onDataChanged }) {
       "Whole Milk,MLK-002,890123456002,Dairy,L,1.20,2.10,25,8"
   );
   const [importReport, setImportReport] = useState(null);
+  const [importing, setImporting] = useState(false);
 
   const canWrite = activeRole === "owner" || activeRole === "manager";
 
@@ -231,17 +232,26 @@ export default function Products({ refreshKey, activeRole, onDataChanged }) {
   }
 
   async function handleCsvImport(dryRun) {
+    if (importing) return;
     setError("");
     setNotice("");
+    setImporting(true);
     try {
       const report = await importProductsCsv({ csv_content: csvText, dry_run: dryRun });
       setImportReport(report);
       if (!dryRun && report.created_count > 0) {
-        setNotice(`Imported ${report.created_count} product(s).`);
+        setNotice(
+          `Imported ${report.created_count} product(s)${
+            report.skipped_count > 0 ? ` (${report.skipped_count} skipped)` : ""
+          }.`
+        );
+        setFilters((prev) => ({ ...prev, page: 1 }));
         onDataChanged();
       }
     } catch (err) {
       setError(err.message);
+    } finally {
+      setImporting(false);
     }
   }
 
@@ -307,11 +317,21 @@ export default function Products({ refreshKey, activeRole, onDataChanged }) {
             }}
           />
           <div className="csv-import-actions">
-            <button type="button" className="mini-btn" onClick={() => handleCsvImport(true)}>
-              Dry Run Preview
+            <button
+              type="button"
+              className="mini-btn"
+              disabled={importing}
+              onClick={() => handleCsvImport(true)}
+            >
+              {importing ? "Checking..." : "Dry Run Preview"}
             </button>
-            <button type="button" className="primary-btn" onClick={() => handleCsvImport(false)}>
-              Confirm Import
+            <button
+              type="button"
+              className="primary-btn"
+              disabled={importing}
+              onClick={() => handleCsvImport(false)}
+            >
+              {importing ? "Importing..." : "Confirm Import"}
             </button>
           </div>
           {importReport && (

@@ -227,6 +227,12 @@ def import_products_csv(
             detail="CSV header row is required (name,sku,category,unit,cost_price,selling_price,stock_quantity)",
         )
 
+    existing_categories = {
+        cat.name.strip().lower(): cat
+        for cat in db.query(Category)
+        .filter(Category.business_id == tenant.business.id)
+        .all()
+    }
     existing_skus = {
         row[0]
         for row in db.query(Product.sku)
@@ -248,7 +254,22 @@ def import_products_csv(
 
     for row_num, raw_row in enumerate(reader, start=2):
         total_rows += 1
-        row = {(k or "").strip().lower(): (v or "").strip() for k, v in raw_row.items()}
+        if None in raw_row:
+            raw_sku = str(raw_row.get("sku") or "").strip()
+            errors.append(
+                ProductImportRowError(
+                    row=row_num,
+                    sku=raw_sku or "-",
+                    error="Malformed CSV row: extra comma found (wrap values containing commas in double quotes)",
+                )
+            )
+            continue
+
+        row = {
+            (k or "").strip().lower(): (v or "").strip()
+            for k, v in raw_row.items()
+            if k is not None and isinstance(v, (str, type(None)))
+        }
         name = row.get("name", "")
         sku = row.get("sku", "")
         barcode = _normalize_barcode(row.get("barcode"))
@@ -298,15 +319,20 @@ def import_products_csv(
         if barcode is not None:
             seen_barcodes.add(barcode)
 
+        matched_cat = existing_categories.get(category_name.strip().lower())
+        resolved_cat_id = matched_cat.id if matched_cat is not None else None
+        resolved_cat_name = matched_cat.name if matched_cat is not None else category_name
+
         valid_entries.append(
             (
                 Product(
                     business_id=tenant.business.id,
                     user_id=tenant.user.id,
+                    category_id=resolved_cat_id,
                     name=name,
                     sku=sku,
                     barcode=barcode,
-                    category=category_name,
+                    category=resolved_cat_name,
                     unit=unit,
                     cost_price=cost_price,
                     selling_price=selling_price,
@@ -342,8 +368,22 @@ def import_products_csv(
                     reference_id=product.id,
                     reason="CSV import opening stock",
                 )
-        db.commit()
         created_count = len(valid_entries)
+        record_audit(
+            db,
+            business_id=tenant.business.id,
+            user=tenant.user,
+            action="product.csv_import",
+            entity_type="product",
+            entity_id=None,
+            before=None,
+            after={
+                "created_count": created_count,
+                "skipped_count": len(errors),
+                "skus": [p.sku for p, _ in valid_entries],
+            },
+        )
+        db.commit()
 
     return ProductImportReport(
         dry_run=payload.dry_run,
