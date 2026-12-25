@@ -48,9 +48,8 @@ def _match_supplier(db: Session, business_id: int, raw_name: str | None) -> tupl
         )
         .first()
     )
-    if alias is not None:
-        return alias.target_id, 0.98
-
+    # Direct name matching takes precedence over learned alias memory so a
+    # poisoned/wrong alias cannot override an obvious catalog match.
     suppliers = db.query(Supplier).filter(Supplier.business_id == business_id).all()
     for sup in suppliers:
         if sup.name.strip().lower() == norm:
@@ -58,6 +57,8 @@ def _match_supplier(db: Session, business_id: int, raw_name: str | None) -> tupl
     for sup in suppliers:
         if norm in sup.name.strip().lower() or sup.name.strip().lower() in norm:
             return sup.id, 0.80
+    if alias is not None:
+        return alias.target_id, 0.98
     return None, 0.60
 
 
@@ -68,23 +69,13 @@ def _match_product(
     sku: str | None,
 ) -> tuple[int | None, float]:
     norm = raw_name.strip().lower()
-    alias = (
-        db.query(SupplierAliasMemory)
-        .filter(
-            SupplierAliasMemory.business_id == business_id,
-            SupplierAliasMemory.alias_type == "product",
-            SupplierAliasMemory.raw_key == norm,
-        )
-        .first()
-    )
-    if alias is not None:
-        return alias.target_id, 0.96
-
     products = (
         db.query(Product)
         .filter(Product.business_id == business_id, Product.is_archived.is_(False))
         .all()
     )
+    # Direct SKU / name matching takes precedence over learned alias memory so
+    # a stale or poisoned alias cannot override an obvious catalog match.
     if sku:
         for p in products:
             if p.sku.strip().lower() == sku.strip().lower():
@@ -95,6 +86,28 @@ def _match_product(
     for p in products:
         if norm in p.name.strip().lower() or p.name.strip().lower() in norm:
             return p.id, 0.78
+
+    alias = (
+        db.query(SupplierAliasMemory)
+        .filter(
+            SupplierAliasMemory.business_id == business_id,
+            SupplierAliasMemory.alias_type == "product",
+            SupplierAliasMemory.raw_key == norm,
+        )
+        .first()
+    )
+    if alias is not None:
+        # Only trust the alias if its target still exists in this business.
+        target = next((p for p in products if p.id == alias.target_id), None)
+        # products list above is active only; re-query to allow archived targets? keep strict.
+        if target is None:
+            target = (
+                db.query(Product)
+                .filter(Product.id == alias.target_id, Product.business_id == business_id)
+                .first()
+            )
+        if target is not None:
+            return alias.target_id, 0.96
     return None, 0.45
 
 
@@ -534,26 +547,30 @@ def confirm_invoice_to_draft_purchases(
 
         if item.raw_name.strip():
             raw_prod_key = item.raw_name.strip().lower()
-            existing_prod_alias = (
-                db.query(SupplierAliasMemory)
-                .filter(
-                    SupplierAliasMemory.business_id == tenant.business.id,
-                    SupplierAliasMemory.alias_type == "product",
-                    SupplierAliasMemory.raw_key == raw_prod_key,
-                )
-                .first()
-            )
-            if existing_prod_alias is None:
-                db.add(
-                    SupplierAliasMemory(
-                        business_id=tenant.business.id,
-                        alias_type="product",
-                        raw_key=raw_prod_key,
-                        target_id=prod.id,
+            # Only remember the mapping when it is a genuine override (the raw
+            # name does not already match the selected product by name/SKU), so
+            # confirming an auto-matched item does not create redundant aliases.
+            if raw_prod_key != prod.name.strip().lower() and raw_prod_key != prod.sku.strip().lower():
+                existing_prod_alias = (
+                    db.query(SupplierAliasMemory)
+                    .filter(
+                        SupplierAliasMemory.business_id == tenant.business.id,
+                        SupplierAliasMemory.alias_type == "product",
+                        SupplierAliasMemory.raw_key == raw_prod_key,
                     )
+                    .first()
                 )
-            else:
-                existing_prod_alias.target_id = prod.id
+                if existing_prod_alias is None:
+                    db.add(
+                        SupplierAliasMemory(
+                            business_id=tenant.business.id,
+                            alias_type="product",
+                            raw_key=raw_prod_key,
+                            target_id=prod.id,
+                        )
+                    )
+                else:
+                    existing_prod_alias.target_id = prod.id
 
     invoice.status = "confirmed"
     invoice.matched_supplier_id = supplier_id

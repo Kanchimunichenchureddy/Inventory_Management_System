@@ -59,7 +59,7 @@ export default function Invoices({ refreshKey, onDataChanged }) {
       detail.items.length > 0
         ? detail.items.map((item) => ({
             ...item,
-            product_id: item.product_id ? String(item.product_id) : String(products[0]?.id || ""),
+            product_id: item.product_id ? String(item.product_id) : "",
           }))
         : products.length > 0
           ? [
@@ -143,6 +143,10 @@ export default function Invoices({ refreshKey, onDataChanged }) {
   async function handleConfirm(event) {
     event.preventDefault();
     if (!selected || reviewItems.length === 0) return;
+    if (reviewItems.some((item) => !item.product_id)) {
+      setError("Select a product for every line item before confirming.");
+      return;
+    }
     setError("");
     setNotice("");
     try {
@@ -319,8 +323,11 @@ export default function Invoices({ refreshKey, onDataChanged }) {
                         setReviewItems(next);
                       }}
                     >
+                      <option value="" disabled>
+                        Select product...
+                      </option>
                       {products.map((p) => (
-                        <option key={p.id} value={p.id}>
+                        <option key={p.id} value={String(p.id)}>
                           {p.name} ({p.sku})
                         </option>
                       ))}

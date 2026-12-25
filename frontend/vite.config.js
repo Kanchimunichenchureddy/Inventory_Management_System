@@ -21,6 +21,7 @@ export default defineConfig({
       "/suppliers": { target: "http://localhost:8000", changeOrigin: true },
       "/purchases": { target: "http://localhost:8000", changeOrigin: true },
       "/expenses": { target: "http://localhost:8000", changeOrigin: true },
+      "/invoices": { target: "http://localhost:8000", changeOrigin: true },
       "/jobs": { target: "http://localhost:8000", changeOrigin: true },
       "/audit": { target: "http://localhost:8000", changeOrigin: true },
       "/ai_insights": { target: "http://localhost:8000", changeOrigin: true },
