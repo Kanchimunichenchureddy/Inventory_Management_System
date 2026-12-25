@@ -188,6 +188,7 @@ def get_dashboard_summary(
         .filter(
             Product.business_id == business_id,
             Product.is_archived.is_(False),
+            Product.is_pending_receipt.is_(False),
             Product.stock_quantity <= Product.low_stock_threshold,
         )
         .count()

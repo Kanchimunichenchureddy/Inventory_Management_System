@@ -3,7 +3,7 @@ from collections.abc import Generator
 from urllib.parse import quote_plus
 
 from dotenv import load_dotenv
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 load_dotenv()
@@ -55,6 +55,20 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 class Base(DeclarativeBase):
     """Shared SQLAlchemy 2.0 declarative base for all database models."""
+
+
+def ensure_schema_columns() -> None:
+    """Apply lightweight idempotent column additions on existing local databases."""
+    inspector = inspect(engine)
+    if "products" in inspector.get_table_names():
+        cols = {col["name"] for col in inspector.get_columns("products")}
+        if "is_pending_receipt" not in cols:
+            with engine.begin() as conn:
+                conn.execute(
+                    text(
+                        "ALTER TABLE products ADD COLUMN is_pending_receipt BOOLEAN NOT NULL DEFAULT 0"
+                    )
+                )
 
 
 def get_db() -> Generator[Session, None, None]:

@@ -17,7 +17,12 @@ export default function Purchases({ refreshKey, onDataChanged }) {
   const [error, setError] = useState("");
   const [costNotice, setCostNotice] = useState("");
   const [form, setForm] = useState({
-    product_id: "",
+    product_id: "__new__",
+    new_name: "",
+    new_sku: "",
+    new_selling_price: "",
+    new_category: "General",
+    new_unit: "pcs",
     supplier_id: "",
     supplier_name: "",
     quantity: "10",
@@ -40,7 +45,7 @@ export default function Purchases({ refreshKey, onDataChanged }) {
           setPurchases(purchasesData);
           setProducts(productsData);
           setSuppliers(suppliersData);
-          if (!form.product_id && productsData.length > 0) {
+          if (form.product_id === "__new__" && productsData.length > 0 && !form.new_name && !form.new_sku) {
             setForm((prev) => ({
               ...prev,
               product_id: String(productsData[0].id),
@@ -60,25 +65,59 @@ export default function Purchases({ refreshKey, onDataChanged }) {
     };
   }, [refreshKey]);
 
+  const isNewProduct = form.product_id === "__new__";
+
   async function handleCreate(receiveImmediately) {
     setError("");
     setCostNotice("");
+    if (isNewProduct) {
+      if (!form.new_name.trim() || !form.new_sku.trim()) {
+        setError("Product Name and SKU are required for a new product purchase.");
+        return;
+      }
+      if (form.new_selling_price === "" || Number(form.new_selling_price) < 0) {
+        setError("Selling Price is required for a new product purchase.");
+        return;
+      }
+    }
     try {
-      const created = await createPurchase({
-        product_id: Number(form.product_id),
+      const payload = {
+        ...(isNewProduct
+          ? {
+              new_product: {
+                name: form.new_name.trim(),
+                sku: form.new_sku.trim(),
+                selling_price: Number(form.new_selling_price),
+                category: form.new_category.trim() || "General",
+                unit: form.new_unit.trim() || "pcs",
+              },
+            }
+          : { product_id: Number(form.product_id) }),
         supplier_id: form.supplier_id ? Number(form.supplier_id) : null,
         supplier_name: form.supplier_name,
         quantity: Number(form.quantity),
         unit_cost: Number(form.unit_cost),
         is_paid: form.is_paid,
         receive_immediately: receiveImmediately,
-      });
+      };
+      const created = await createPurchase(payload);
       if (created.costs_changed) {
         setCostNotice(
           `Costs changed for ${created.product_name}: $${Number(created.previous_avg_cost).toFixed(2)} -> $${Number(created.new_avg_cost).toFixed(2)}`
         );
+      } else if (receiveImmediately && isNewProduct) {
+        setCostNotice(
+          `Received '${created.product_name}' (${created.product_sku})! Now visible in Products, Inventory & POS.`
+        );
       }
-      setForm((prev) => ({ ...prev, supplier_name: "", quantity: "10" }));
+      setForm((prev) => ({
+        ...prev,
+        new_name: "",
+        new_sku: "",
+        new_selling_price: "",
+        supplier_name: "",
+        quantity: "10",
+      }));
       onDataChanged();
     } catch (err) {
       setError(err.message);
@@ -141,26 +180,63 @@ export default function Purchases({ refreshKey, onDataChanged }) {
         <select
           value={form.product_id}
           onChange={(e) => {
-            const selected = products.find((p) => String(p.id) === e.target.value);
+            const val = e.target.value;
+            const selected = products.find((p) => String(p.id) === val);
             setForm({
               ...form,
-              product_id: e.target.value,
-              unit_cost: selected ? String(selected.cost_price) : form.unit_cost,
+              product_id: val,
+              unit_cost: selected ? String(selected.cost_price) : "",
             });
           }}
           required
-          disabled={products.length === 0}
         >
-          {products.length === 0 ? (
-            <option value="">Add a product first</option>
-          ) : (
-            products.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name} (Stock: {p.stock_quantity} | Avg: ${p.cost_price.toFixed(2)})
-              </option>
-            ))
-          )}
+          <option value="__new__">+ New Product (purchase into catalog)</option>
+          {products.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name} (Stock: {p.stock_quantity} | Avg: ${p.cost_price.toFixed(2)})
+            </option>
+          ))}
         </select>
+
+        {isNewProduct && (
+          <>
+            <input
+              type="text"
+              placeholder="Product Name *"
+              value={form.new_name}
+              onChange={(e) => setForm({ ...form, new_name: e.target.value })}
+              required
+            />
+            <input
+              type="text"
+              placeholder="SKU *"
+              value={form.new_sku}
+              onChange={(e) => setForm({ ...form, new_sku: e.target.value })}
+              required
+            />
+            <input
+              type="number"
+              step="0.01"
+              min="0"
+              placeholder="Selling Price $ *"
+              value={form.new_selling_price}
+              onChange={(e) => setForm({ ...form, new_selling_price: e.target.value })}
+              required
+            />
+            <input
+              type="text"
+              placeholder="Category (General)"
+              value={form.new_category}
+              onChange={(e) => setForm({ ...form, new_category: e.target.value })}
+            />
+            <input
+              type="text"
+              placeholder="Unit (pcs)"
+              value={form.new_unit}
+              onChange={(e) => setForm({ ...form, new_unit: e.target.value })}
+            />
+          </>
+        )}
 
         {suppliers.length > 0 ? (
           <select
@@ -215,13 +291,12 @@ export default function Purchases({ refreshKey, onDataChanged }) {
         </label>
 
         <div className="po-submit-actions">
-          <button type="submit" className="mini-btn" disabled={products.length === 0}>
+          <button type="submit" className="mini-btn">
             Save Draft
           </button>
           <button
             type="button"
             className="primary-btn"
-            disabled={products.length === 0}
             onClick={() => handleCreate(true)}
           >
             Receive Now
@@ -250,6 +325,9 @@ export default function Purchases({ refreshKey, onDataChanged }) {
                 >
                   {purchase.status}
                 </span>
+                {purchase.product_is_pending && purchase.status === "draft" && (
+                  <span className="badge info">Pending Receipt</span>
+                )}
                 <div className="purchase-meta">
                   {purchase.supplier_name} · {purchase.quantity} × $
                   {Number(purchase.unit_cost).toFixed(2)}

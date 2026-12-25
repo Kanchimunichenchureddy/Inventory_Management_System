@@ -1,19 +1,38 @@
 from datetime import datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+
+class NewProductForPurchase(BaseModel):
+    """Inline product specification created in pending-receipt state until the PO is received."""
+
+    name: str = Field(min_length=1, max_length=150)
+    sku: str = Field(min_length=1, max_length=64)
+    selling_price: Decimal = Field(ge=0)
+    category: str = Field(default="General", min_length=1, max_length=80)
+    unit: str = Field(default="pcs", min_length=1, max_length=32)
+    barcode: str | None = Field(default=None, max_length=64)
+    low_stock_threshold: int = Field(default=10, ge=0)
 
 
 class PurchaseCreate(BaseModel):
-    """Payload for creating a supplier purchase (draft by default or immediate receive)."""
+    """Payload for creating a supplier purchase (existing product_id or inline new_product)."""
 
-    product_id: int = Field(gt=0)
+    product_id: int | None = Field(default=None, gt=0)
+    new_product: NewProductForPurchase | None = None
     supplier_id: int | None = Field(default=None, gt=0)
     supplier_name: str = Field(default="", max_length=150)
     quantity: int = Field(gt=0)
     unit_cost: Decimal = Field(ge=0)
     is_paid: bool = False
     receive_immediately: bool = False
+
+    @model_validator(mode="after")
+    def validate_product_target(self) -> "PurchaseCreate":
+        if (self.product_id is None) == (self.new_product is None):
+            raise ValueError("Provide either product_id or new_product (not both)")
+        return self
 
 
 class PurchaseUpdate(BaseModel):
@@ -35,6 +54,8 @@ class PurchaseResponse(BaseModel):
     user_id: int
     product_id: int
     product_name: str | None = None
+    product_sku: str | None = None
+    product_is_pending: bool = False
     supplier_id: int | None
     supplier_name: str
     quantity: int

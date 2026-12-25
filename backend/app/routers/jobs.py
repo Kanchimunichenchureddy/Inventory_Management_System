@@ -26,7 +26,11 @@ def _run_job_handler(db: Session, job: JobRun, force_succeed: bool = False) -> s
         raise RuntimeError(f"Simulated transient failure on attempt {job.attempts}")
 
     if job.job_type == "inventory_reconcile":
-        products = db.query(Product).filter(Product.business_id == job.business_id).all()
+        products = (
+            db.query(Product)
+            .filter(Product.business_id == job.business_id, Product.is_pending_receipt.is_(False))
+            .all()
+        )
         sums = dict(
             db.query(
                 StockMovement.product_id,
@@ -54,6 +58,7 @@ def _run_job_handler(db: Session, job: JobRun, force_succeed: bool = False) -> s
             .filter(
                 Product.business_id == job.business_id,
                 Product.is_archived.is_(False),
+                Product.is_pending_receipt.is_(False),
                 Product.stock_quantity <= Product.low_stock_threshold,
             )
             .all()

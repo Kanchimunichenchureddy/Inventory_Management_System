@@ -89,6 +89,98 @@ def _resolve_category_name(
     return cat.id, cat.name
 
 
+def create_pending_product_for_purchase(
+    db: Session,
+    *,
+    business_id: int,
+    user_id: int,
+    name: str,
+    sku: str,
+    cost_price: float,
+    selling_price: float,
+    category: str = "General",
+    unit: str = "pcs",
+    barcode: str | None = None,
+    low_stock_threshold: int = 10,
+) -> Product:
+    """
+    Create (or reuse) a pending-receipt Product + StockLevel for a draft Purchase.
+    Remains hidden from Products & POS until the Purchase is received.
+    """
+    clean_name = name.strip()
+    clean_sku = sku.strip()
+    clean_barcode = _normalize_barcode(barcode)
+    if not clean_name or not clean_sku:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Product name and SKU are required",
+        )
+
+    existing = (
+        db.query(Product)
+        .filter(Product.business_id == business_id, Product.sku == clean_sku)
+        .first()
+    )
+    matched_cat = (
+        db.query(Category)
+        .filter(Category.business_id == business_id, Category.name.ilike(category.strip() or "General"))
+        .first()
+    )
+    resolved_cat_id = matched_cat.id if matched_cat is not None else None
+    resolved_cat_name = matched_cat.name if matched_cat is not None else (category.strip() or "General")
+
+    if existing is not None:
+        if not existing.is_pending_receipt:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Product with SKU '{clean_sku}' already exists in this store — select it from existing products.",
+            )
+        existing.name = clean_name
+        existing.selling_price = float(selling_price)
+        existing.category_id = resolved_cat_id
+        existing.category = resolved_cat_name
+        existing.unit = unit.strip() or "pcs"
+        existing.low_stock_threshold = low_stock_threshold
+        if clean_barcode is not None:
+            existing.barcode = clean_barcode
+        db.flush()
+        return existing
+
+    if clean_barcode is not None:
+        dup_barcode = (
+            db.query(Product)
+            .filter(Product.business_id == business_id, Product.barcode == clean_barcode)
+            .first()
+        )
+        if dup_barcode is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Product with barcode '{clean_barcode}' already exists in this store",
+            )
+
+    product = Product(
+        business_id=business_id,
+        user_id=user_id,
+        category_id=resolved_cat_id,
+        name=clean_name,
+        sku=clean_sku,
+        barcode=clean_barcode,
+        category=resolved_cat_name,
+        unit=unit.strip() or "pcs",
+        cost_price=float(cost_price),
+        selling_price=float(selling_price),
+        stock_quantity=0,
+        low_stock_threshold=low_stock_threshold,
+        is_archived=True,
+        is_pending_receipt=True,
+    )
+    db.add(product)
+    db.flush()
+    db.add(StockLevel(business_id=business_id, product_id=product.id, quantity_on_hand=0))
+    db.flush()
+    return product
+
+
 @router.get("/", response_model=list[ProductResponse])
 def list_products(
     include_archived: bool = Query(default=False),
@@ -96,7 +188,10 @@ def list_products(
     tenant: TenantContext = Depends(require_permission("products:read")),
 ) -> list[Product]:
     """List grocery products belonging to the active business (active by default)."""
-    query = db.query(Product).filter(Product.business_id == tenant.business.id)
+    query = db.query(Product).filter(
+        Product.business_id == tenant.business.id,
+        Product.is_pending_receipt.is_(False),
+    )
     if not include_archived:
         query = query.filter(Product.is_archived.is_(False))
     return query.order_by(Product.id.desc()).all()
@@ -115,7 +210,10 @@ def list_product_catalog(
     tenant: TenantContext = Depends(require_permission("products:read")),
 ) -> ProductPageResponse:
     """Search, filter, and paginate the active business product catalog."""
-    query = db.query(Product).filter(Product.business_id == tenant.business.id)
+    query = db.query(Product).filter(
+        Product.business_id == tenant.business.id,
+        Product.is_pending_receipt.is_(False),
+    )
 
     if not include_archived:
         query = query.filter(Product.is_archived.is_(False))
@@ -155,62 +253,11 @@ def create_product(
     db: Session = Depends(get_db),
     tenant: TenantContext = Depends(require_permission("products:write")),
 ) -> Product:
-    """Create a grocery product and record opening_stock in the inventory ledger."""
-    sku = payload.sku.strip()
-    barcode = _normalize_barcode(payload.barcode)
-    _ensure_unique_sku_and_barcode(db, tenant.business.id, sku, barcode)
-    cat_id, cat_name = _resolve_category_name(
-        db, tenant.business.id, payload.category_id, payload.category
+    """Direct product creation is disabled; products enter via Purchases / Invoice OCR receipt."""
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Direct product creation is disabled. Purchase products from a supplier via Purchase Orders or Invoice OCR and receive them to add to your catalog.",
     )
-
-    opening_qty = payload.stock_quantity
-    product = Product(
-        business_id=tenant.business.id,
-        user_id=tenant.user.id,
-        category_id=cat_id,
-        name=payload.name.strip(),
-        sku=sku,
-        barcode=barcode,
-        category=cat_name,
-        unit=payload.unit.strip(),
-        cost_price=payload.cost_price,
-        selling_price=payload.selling_price,
-        stock_quantity=0,
-        low_stock_threshold=payload.low_stock_threshold,
-        expiry_date=payload.expiry_date,
-    )
-    db.add(product)
-    db.flush()
-
-    db.add(StockLevel(business_id=tenant.business.id, product_id=product.id, quantity_on_hand=0))
-    db.flush()
-
-    if opening_qty > 0:
-        apply_stock_movement(
-            db,
-            business_id=tenant.business.id,
-            product=product,
-            user_id=tenant.user.id,
-            movement_type="opening_stock",
-            quantity_delta=opening_qty,
-            reference_type="product",
-            reference_id=product.id,
-            reason="Initial opening stock",
-        )
-
-    record_audit(
-        db,
-        business_id=tenant.business.id,
-        user=tenant.user,
-        action="product.create",
-        entity_type="product",
-        entity_id=product.id,
-        before=None,
-        after={"name": product.name, "sku": product.sku, "selling_price": product.selling_price, "stock_quantity": product.stock_quantity},
-    )
-    db.commit()
-    db.refresh(product)
-    return product
 
 
 @router.post("/import", response_model=ProductImportReport)
@@ -219,179 +266,10 @@ def import_products_csv(
     db: Session = Depends(get_db),
     tenant: TenantContext = Depends(require_permission("products:write")),
 ) -> ProductImportReport:
-    """Validate and optionally import products from CSV with opening stock ledger rows."""
-    reader = csv.DictReader(io.StringIO(payload.csv_content.strip()))
-    if not reader.fieldnames:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="CSV header row is required (name,sku,category,unit,cost_price,selling_price,stock_quantity)",
-        )
-
-    existing_categories = {
-        cat.name.strip().lower(): cat
-        for cat in db.query(Category)
-        .filter(Category.business_id == tenant.business.id)
-        .all()
-    }
-    existing_skus = {
-        row[0]
-        for row in db.query(Product.sku)
-        .filter(Product.business_id == tenant.business.id)
-        .all()
-    }
-    existing_barcodes = {
-        row[0]
-        for row in db.query(Product.barcode)
-        .filter(Product.business_id == tenant.business.id, Product.barcode.is_not(None))
-        .all()
-    }
-    seen_skus: set[str] = set()
-    seen_barcodes: set[str] = set()
-
-    errors: list[ProductImportRowError] = []
-    valid_entries: list[tuple[Product, int]] = []
-    total_rows = 0
-
-    for row_num, raw_row in enumerate(reader, start=2):
-        total_rows += 1
-        if None in raw_row:
-            raw_sku = str(raw_row.get("sku") or "").strip()
-            errors.append(
-                ProductImportRowError(
-                    row=row_num,
-                    sku=raw_sku or "-",
-                    error="Malformed CSV row: extra comma found (wrap values containing commas in double quotes)",
-                )
-            )
-            continue
-
-        row = {
-            (k or "").strip().lower(): (v or "").strip()
-            for k, v in raw_row.items()
-            if k is not None and isinstance(v, (str, type(None)))
-        }
-        name = row.get("name", "")
-        sku = row.get("sku", "")
-        barcode = _normalize_barcode(row.get("barcode"))
-        category_name = row.get("category") or "General"
-        unit = row.get("unit") or "pcs"
-
-        if not name or not sku:
-            errors.append(
-                ProductImportRowError(row=row_num, sku=sku or "-", error="Missing required name or sku")
-            )
-            continue
-
-        if sku in existing_skus or sku in seen_skus:
-            errors.append(
-                ProductImportRowError(row=row_num, sku=sku, error=f"Duplicate SKU '{sku}'")
-            )
-            continue
-
-        if barcode is not None and (barcode in existing_barcodes or barcode in seen_barcodes):
-            errors.append(
-                ProductImportRowError(
-                    row=row_num, sku=sku, error=f"Duplicate barcode '{barcode}'"
-                )
-            )
-            continue
-
-        try:
-            cost_price = float(row.get("cost_price", "0") or 0)
-            selling_price = float(row.get("selling_price", "0") or 0)
-            stock_quantity = int(row.get("stock_quantity", "0") or 0)
-            low_stock_threshold = int(row.get("low_stock_threshold", "10") or 10)
-        except ValueError:
-            errors.append(
-                ProductImportRowError(row=row_num, sku=sku, error="Invalid numeric price or stock")
-            )
-            continue
-
-        if cost_price < 0 or selling_price < 0 or stock_quantity < 0 or low_stock_threshold < 0:
-            errors.append(
-                ProductImportRowError(
-                    row=row_num, sku=sku, error="Prices and stock quantities must be non-negative"
-                )
-            )
-            continue
-
-        seen_skus.add(sku)
-        if barcode is not None:
-            seen_barcodes.add(barcode)
-
-        matched_cat = existing_categories.get(category_name.strip().lower())
-        resolved_cat_id = matched_cat.id if matched_cat is not None else None
-        resolved_cat_name = matched_cat.name if matched_cat is not None else category_name
-
-        valid_entries.append(
-            (
-                Product(
-                    business_id=tenant.business.id,
-                    user_id=tenant.user.id,
-                    category_id=resolved_cat_id,
-                    name=name,
-                    sku=sku,
-                    barcode=barcode,
-                    category=resolved_cat_name,
-                    unit=unit,
-                    cost_price=cost_price,
-                    selling_price=selling_price,
-                    stock_quantity=0,
-                    low_stock_threshold=low_stock_threshold,
-                ),
-                stock_quantity,
-            )
-        )
-
-    created_count = 0
-    if not payload.dry_run and valid_entries:
-        for product, opening_qty in valid_entries:
-            db.add(product)
-            db.flush()
-            db.add(
-                StockLevel(
-                    business_id=tenant.business.id,
-                    product_id=product.id,
-                    quantity_on_hand=0,
-                )
-            )
-            db.flush()
-            if opening_qty > 0:
-                apply_stock_movement(
-                    db,
-                    business_id=tenant.business.id,
-                    product=product,
-                    user_id=tenant.user.id,
-                    movement_type="opening_stock",
-                    quantity_delta=opening_qty,
-                    reference_type="product",
-                    reference_id=product.id,
-                    reason="CSV import opening stock",
-                )
-        created_count = len(valid_entries)
-        record_audit(
-            db,
-            business_id=tenant.business.id,
-            user=tenant.user,
-            action="product.csv_import",
-            entity_type="product",
-            entity_id=None,
-            before=None,
-            after={
-                "created_count": created_count,
-                "skipped_count": len(errors),
-                "skus": [p.sku for p, _ in valid_entries],
-            },
-        )
-        db.commit()
-
-    return ProductImportReport(
-        dry_run=payload.dry_run,
-        total_rows=total_rows,
-        valid_rows=len(valid_entries),
-        created_count=created_count,
-        skipped_count=len(errors),
-        errors=errors,
+    """Direct bulk product CSV creation is disabled; products enter via Purchases / Invoice OCR."""
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Direct bulk product import is disabled. Upload supplier invoices in Invoice OCR or create Purchase Orders and receive them to add products.",
     )
 
 
@@ -408,6 +286,7 @@ def update_product(
         .filter(
             Product.id == product_id,
             Product.business_id == tenant.business.id,
+            Product.is_pending_receipt.is_(False),
         )
         .first()
     )
@@ -478,6 +357,7 @@ def archive_product(
         .filter(
             Product.id == product_id,
             Product.business_id == tenant.business.id,
+            Product.is_pending_receipt.is_(False),
         )
         .first()
     )
@@ -512,6 +392,7 @@ def restore_product(
         .filter(
             Product.id == product_id,
             Product.business_id == tenant.business.id,
+            Product.is_pending_receipt.is_(False),
         )
         .first()
     )
@@ -536,6 +417,7 @@ def delete_product(
         .filter(
             Product.id == product_id,
             Product.business_id == tenant.business.id,
+            Product.is_pending_receipt.is_(False),
         )
         .first()
     )
@@ -546,7 +428,12 @@ def delete_product(
     has_purchases = db.query(Purchase.id).filter(Purchase.product_id == product.id).first() is not None
 
     if has_sales or has_purchases:
+        orig_sku = product.sku
+        suffix = f"__del_{product.id}"
+        freed_sku = f"{orig_sku[: 64 - len(suffix)]}{suffix}"
         product.is_archived = True
+        product.sku = freed_sku
+        product.barcode = None
         record_audit(
             db,
             business_id=tenant.business.id,
@@ -554,14 +441,14 @@ def delete_product(
             action="product.archive",
             entity_type="product",
             entity_id=product.id,
-            before={"is_archived": False},
-            after={"is_archived": True},
+            before={"is_archived": False, "sku": orig_sku},
+            after={"is_archived": True, "sku": freed_sku},
         )
         db.commit()
         return {
             "deleted": False,
             "archived": True,
-            "message": f"'{product.name}' has sales/purchase history, so it was archived to preserve records.",
+            "message": f"'{product.name}' has sales/purchase history, so it was archived and SKU '{orig_sku}' was freed for reuse.",
         }
 
     name = product.name

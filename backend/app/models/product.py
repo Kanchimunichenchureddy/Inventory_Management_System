@@ -42,6 +42,7 @@ class Product(Base):
     low_stock_threshold: Mapped[int] = mapped_column(Integer, nullable=False, default=10)
     expiry_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     is_archived: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, index=True)
+    is_pending_receipt: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, index=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),

@@ -149,7 +149,11 @@ def execute_forecast_run(
 
     products = (
         db.query(Product)
-        .filter(Product.business_id == business_id, Product.is_archived.is_(False))
+        .filter(
+            Product.business_id == business_id,
+            Product.is_archived.is_(False),
+            Product.is_pending_receipt.is_(False),
+        )
         .order_by(Product.name.asc())
         .all()
     )

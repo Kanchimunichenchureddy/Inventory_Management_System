@@ -147,7 +147,11 @@ def list_stock_levels(
     """List current stock levels for all active products in the business."""
     products = (
         db.query(Product)
-        .filter(Product.business_id == tenant.business.id, Product.is_archived.is_(False))
+        .filter(
+            Product.business_id == tenant.business.id,
+            Product.is_archived.is_(False),
+            Product.is_pending_receipt.is_(False),
+        )
         .order_by(Product.name.asc())
         .all()
     )
@@ -270,7 +274,10 @@ def reconcile_inventory(
     """Verify SUM(stock_movements) equals stock_levels & products.stock_quantity."""
     products = (
         db.query(Product)
-        .filter(Product.business_id == tenant.business.id)
+        .filter(
+            Product.business_id == tenant.business.id,
+            Product.is_pending_receipt.is_(False),
+        )
         .order_by(Product.id.asc())
         .all()
     )

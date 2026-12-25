@@ -56,6 +56,7 @@ class ProductResponse(BaseModel):
     low_stock_threshold: int
     expiry_date: date | None
     is_archived: bool
+    is_pending_receipt: bool = False
     created_at: datetime
 
 

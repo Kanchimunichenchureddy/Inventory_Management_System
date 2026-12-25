@@ -89,7 +89,7 @@ def get_admin_overview(
                 currency=biz.currency,
                 owner_id=biz.owner_id,
                 members_count=db.query(BusinessMember).filter(BusinessMember.business_id == biz.id).count(),
-                products_count=db.query(Product).filter(Product.business_id == biz.id).count(),
+                products_count=db.query(Product).filter(Product.business_id == biz.id, Product.is_pending_receipt.is_(False)).count(),
                 sales_count=db.query(Sale).filter(Sale.business_id == biz.id).count(),
                 created_at=biz.created_at,
             )

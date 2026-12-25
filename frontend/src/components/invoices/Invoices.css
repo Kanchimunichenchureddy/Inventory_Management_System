@@ -31,11 +31,12 @@
 
 .review-grid {
   display: grid;
-  grid-template-columns: 1fr 1.25fr;
+  grid-template-columns: minmax(240px, 0.72fr) 1.65fr;
   gap: 1rem;
+  align-items: start;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 1050px) {
   .review-grid {
     grid-template-columns: 1fr;
   }
@@ -83,39 +84,72 @@
   font-size: 0.82rem;
 }
 
-.review-header-fields,
+.review-header-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0.65rem;
+}
+
 .review-item-inputs {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
-  gap: 0.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 0.6rem;
+}
+
+.review-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.review-field > span {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.review-field.field-wide {
+  grid-column: span 2;
+}
+
+@media (max-width: 640px) {
+  .review-field.field-wide {
+    grid-column: span 1;
+  }
 }
 
 .review-header-fields input,
 .review-header-fields select,
 .review-item-inputs input,
 .review-item-inputs select {
-  padding: 0.45rem 0.6rem;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.52rem 0.65rem;
   border: 1px solid var(--border-color);
   border-radius: 8px;
   background: var(--bg-card);
   color: var(--text-primary);
-  font-size: 0.84rem;
+  font-size: 0.86rem;
 }
 
 .review-items {
   display: flex;
   flex-direction: column;
-  gap: 0.55rem;
+  gap: 0.75rem;
+  max-height: 480px;
+  overflow-y: auto;
+  padding-right: 0.2rem;
 }
 
 .review-item-row {
   background: var(--bg-card);
   border: 1px solid var(--border-color);
-  border-radius: 8px;
-  padding: 0.6rem;
+  border-radius: 10px;
+  padding: 0.8rem;
   display: flex;
   flex-direction: column;
-  gap: 0.45rem;
+  gap: 0.65rem;
 }
 
 .review-item-row.low-conf {
@@ -127,6 +161,22 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: 0.82rem;
-  font-weight: 600;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  font-size: 0.86rem;
+}
+
+.item-conf-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.line-total-pill {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--info);
+  background: var(--info-soft);
+  padding: 0.2rem 0.5rem;
+  border-radius: 999px;
 }

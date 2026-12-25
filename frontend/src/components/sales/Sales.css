@@ -46,10 +46,23 @@
   font-size: 0.86rem;
 }
 
+.quick-pick-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
 .quick-pick-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
   gap: 0.5rem;
+  max-height: 240px;
+  overflow-y: auto;
+  padding-right: 0.2rem;
+  align-content: start;
 }
 
 .quick-pick-btn {
@@ -105,6 +118,8 @@
   display: flex;
   flex-direction: column;
   gap: 0.45rem;
+  max-height: 190px;
+  overflow-y: auto;
 }
 
 .cart-row {

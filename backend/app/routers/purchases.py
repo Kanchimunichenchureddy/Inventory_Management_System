@@ -14,6 +14,7 @@ from app.models.supplier import Supplier
 from app.routers.audit import record_audit
 from app.routers.dashboard import invalidate_dashboard_cache
 from app.routers.inventory import apply_stock_movement, ensure_stock_level
+from app.routers.products import create_pending_product_for_purchase
 from app.schemas.purchase import PurchaseCreate, PurchaseResponse, PurchaseUpdate
 
 router = APIRouter(prefix="/purchases", tags=["Purchases"])
@@ -43,6 +44,8 @@ def _to_purchase_response(purchase: Purchase) -> PurchaseResponse:
         user_id=purchase.user_id,
         product_id=purchase.product_id,
         product_name=purchase.product.name if purchase.product else None,
+        product_sku=purchase.product.sku if purchase.product else None,
+        product_is_pending=bool(purchase.product.is_pending_receipt) if purchase.product else False,
         supplier_id=purchase.supplier_id,
         supplier_name=purchase.supplier_name,
         quantity=purchase.quantity,
@@ -83,6 +86,10 @@ def _receive_purchase_record(
     current_qty = level.quantity_on_hand
     current_cost = _q2(Decimal(str(product.cost_price)))
     incoming_cost = _q2(Decimal(str(purchase.unit_cost)))
+
+    if product.is_pending_receipt:
+        product.is_pending_receipt = False
+        product.is_archived = False
 
     if current_qty <= 0:
         new_avg = incoming_cost
@@ -146,7 +153,7 @@ def _cancel_purchase_record(
     purchase: Purchase,
     db: Session,
     tenant: TenantContext,
-) -> Purchase:
+) -> PurchaseResponse:
     """Cancel a draft or reversible received purchase; refuse if goods were sold."""
     if purchase.status == "cancelled":
         raise HTTPException(
@@ -157,9 +164,32 @@ def _cancel_purchase_record(
     if purchase.status == "draft":
         purchase.status = "cancelled"
         purchase.cancelled_at = datetime.now(timezone.utc)
+        response_snapshot = _to_purchase_response(purchase)
+
+        pending_prod = (
+            db.query(Product)
+            .filter(
+                Product.id == purchase.product_id,
+                Product.business_id == tenant.business.id,
+                Product.is_pending_receipt.is_(True),
+            )
+            .first()
+        )
+        if pending_prod is not None:
+            other_po_exists = (
+                db.query(Purchase.id)
+                .filter(
+                    Purchase.business_id == tenant.business.id,
+                    Purchase.product_id == pending_prod.id,
+                    Purchase.id != purchase.id,
+                )
+                .first()
+                is not None
+            )
+            if not other_po_exists:
+                db.delete(pending_prod)
         db.commit()
-        db.refresh(purchase)
-        return purchase
+        return response_snapshot
 
     product = (
         db.query(Product)
@@ -253,7 +283,7 @@ def _cancel_purchase_record(
     db.commit()
     db.refresh(purchase)
     invalidate_dashboard_cache(tenant.business.id)
-    return purchase
+    return _to_purchase_response(purchase)
 
 
 @router.get("/", response_model=list[PurchaseResponse])
@@ -278,17 +308,34 @@ def create_purchase(
     db: Session = Depends(get_db),
     tenant: TenantContext = Depends(require_permission("purchases:write")),
 ) -> PurchaseResponse:
-    """Create a draft purchase order (and optionally receive it immediately)."""
-    product = (
-        db.query(Product)
-        .filter(
-            Product.id == payload.product_id,
-            Product.business_id == tenant.business.id,
+    """Create a draft purchase order (existing product or inline new product) and optionally receive it."""
+    if payload.product_id is not None:
+        product = (
+            db.query(Product)
+            .filter(
+                Product.id == payload.product_id,
+                Product.business_id == tenant.business.id,
+            )
+            .first()
         )
-        .first()
-    )
-    if product is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found")
+        if product is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found")
+    else:
+        assert payload.new_product is not None
+        np = payload.new_product
+        product = create_pending_product_for_purchase(
+            db,
+            business_id=tenant.business.id,
+            user_id=tenant.user.id,
+            name=np.name,
+            sku=np.sku,
+            cost_price=float(payload.unit_cost),
+            selling_price=float(np.selling_price),
+            category=np.category,
+            unit=np.unit,
+            barcode=np.barcode,
+            low_stock_threshold=np.low_stock_threshold,
+        )
 
     supplier_id = payload.supplier_id
     supplier_name = payload.supplier_name.strip()
@@ -370,7 +417,7 @@ def cancel_purchase(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Purchase not found")
 
     cancelled = _cancel_purchase_record(purchase, db, tenant)
-    return _to_purchase_response(cancelled)
+    return cancelled
 
 
 @router.put("/{purchase_id}", response_model=PurchaseResponse)

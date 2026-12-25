@@ -1,3 +1,5 @@
+import csv
+import io
 import json
 import re
 import uuid
@@ -16,6 +18,7 @@ from app.models.product import Product
 from app.models.purchase import Purchase
 from app.models.supplier import Supplier
 from app.routers.audit import record_audit
+from app.routers.products import create_pending_product_for_purchase
 from app.schemas.invoice import (
     ExtractedInvoiceItem,
     InvoiceConfirmRequest,
@@ -71,7 +74,11 @@ def _match_product(
     norm = raw_name.strip().lower()
     products = (
         db.query(Product)
-        .filter(Product.business_id == business_id, Product.is_archived.is_(False))
+        .filter(
+            Product.business_id == business_id,
+            Product.is_archived.is_(False),
+            Product.is_pending_receipt.is_(False),
+        )
         .all()
     )
     # Direct SKU / name matching takes precedence over learned alias memory so
@@ -97,26 +104,126 @@ def _match_product(
         .first()
     )
     if alias is not None:
-        # Only trust the alias if its target still exists in this business.
+        # Only trust the alias if its target is an active product in this business.
         target = next((p for p in products if p.id == alias.target_id), None)
-        # products list above is active only; re-query to allow archived targets? keep strict.
-        if target is None:
-            target = (
-                db.query(Product)
-                .filter(Product.id == alias.target_id, Product.business_id == business_id)
-                .first()
-            )
         if target is not None:
             return alias.target_id, 0.96
     return None, 0.45
 
 
-def _parse_invoice_text(raw_text: str) -> dict:
+def _parse_csv_invoice(raw_text: str) -> dict:
+    """Parse a CSV invoice containing line items and optional supplier/invoice columns."""
+    reader = csv.DictReader(io.StringIO(raw_text.lstrip("\ufeff").strip()))
+    if not reader.fieldnames:
+        raise ValueError("CSV invoice missing header row")
+
+    normalized_headers = {(h or "").strip().lower() for h in reader.fieldnames}
+    item_keys = {"item", "raw_name", "name", "product", "product_name", "description"}
+    qty_keys = {"quantity", "qty", "units"}
+    cost_keys = {"unit_cost", "cost_price", "cost", "price", "unit_price"}
+    if not (normalized_headers & item_keys) or not (normalized_headers & (qty_keys | cost_keys)):
+        raise ValueError("CSV header does not match invoice line-item columns")
+
+    supplier_name = ""
+    invoice_number = ""
+    invoice_date: str | None = None
+    tax_amount = 0.0
+    items: list[dict] = []
+
+    for raw_row in reader:
+        if None in raw_row:
+            continue
+        row = {
+            (k or "").strip().lower(): (v or "").strip()
+            for k, v in raw_row.items()
+            if k is not None and isinstance(v, (str, type(None)))
+        }
+        if not any(row.values()):
+            continue
+
+        if not supplier_name:
+            supplier_name = (
+                row.get("supplier_name") or row.get("supplier") or row.get("vendor") or ""
+            )
+        if not invoice_number:
+            invoice_number = (
+                row.get("invoice_number") or row.get("invoice_no") or row.get("invoice") or ""
+            )
+        if invoice_date is None:
+            invoice_date = row.get("invoice_date") or row.get("date") or None
+        if tax_amount == 0.0 and (row.get("tax_amount") or row.get("tax")):
+            try:
+                tax_amount = float((row.get("tax_amount") or row.get("tax") or "0").lstrip("$"))
+            except ValueError:
+                pass
+
+        raw_name = (
+            row.get("raw_name")
+            or row.get("item")
+            or row.get("product_name")
+            or row.get("product")
+            or row.get("name")
+            or row.get("description")
+            or ""
+        )
+        if not raw_name:
+            continue
+
+        sku = (row.get("sku") or row.get("item_code") or row.get("code") or "").strip() or None
+        qty_raw = row.get("quantity") or row.get("qty") or row.get("units") or "1"
+        cost_raw = (
+            row.get("unit_cost")
+            or row.get("cost_price")
+            or row.get("cost")
+            or row.get("unit_price")
+            or row.get("price")
+            or "0"
+        )
+        total_raw = row.get("line_total") or row.get("total") or row.get("amount") or ""
+        sell_raw = row.get("selling_price") or row.get("retail_price") or ""
+        cat_raw = row.get("category") or ""
+        unit_raw = row.get("unit") or ""
+
+        try:
+            qty = max(1, int(float(qty_raw)))
+            uc = float(cost_raw.lstrip("$"))
+            lt = float(total_raw.lstrip("$")) if total_raw else round(qty * uc, 2)
+            sp = float(sell_raw.lstrip("$")) if sell_raw else None
+        except ValueError as exc:
+            raise ValueError(f"Invalid numeric values in CSV invoice row for '{raw_name}'") from exc
+
+        items.append({
+            "raw_name": raw_name,
+            "sku": sku,
+            "selling_price": sp,
+            "category": cat_raw or None,
+            "unit": unit_raw or None,
+            "quantity": qty,
+            "unit_cost": uc,
+            "line_total": lt,
+        })
+
+    if not items:
+        raise ValueError("CSV invoice contains no extractable line items")
+
+    subtotal = round(sum(i["line_total"] for i in items), 2)
+    return {
+        "supplier_name": supplier_name,
+        "invoice_number": invoice_number,
+        "invoice_date": invoice_date,
+        "subtotal": subtotal,
+        "tax_amount": tax_amount,
+        "total_amount": round(subtotal + tax_amount, 2),
+        "items": items,
+    }
+
+
+def _parse_invoice_text(raw_text: str, filename: str = "") -> dict:
     """
-    Deterministic OCR extraction engine supporting JSON and structured text invoices.
+    Deterministic OCR extraction engine supporting JSON, CSV, and structured text invoices.
     Raises ValueError if content is unparseable.
     """
-    stripped = raw_text.strip()
+    stripped = raw_text.lstrip("\ufeff").strip()
     if not stripped:
         raise ValueError("Empty invoice content")
 
@@ -135,6 +242,10 @@ def _parse_invoice_text(raw_text: str) -> dict:
             "total_amount": data.get("total_amount"),
             "items": items,
         }
+
+    # 2. CSV invoice file or comma-delimited line-item table
+    if filename.lower().endswith(".csv"):
+        return _parse_csv_invoice(stripped)
 
     # 2. Structured text invoice
     supplier_match = re.search(r"(?im)^(?:supplier|vendor|from)\s*:\s*(.+)$", stripped)
@@ -184,6 +295,9 @@ def _parse_invoice_text(raw_text: str) -> dict:
             })
 
     if not items:
+        first_line = stripped.splitlines()[0]
+        if "," in first_line:
+            return _parse_csv_invoice(stripped)
         raise ValueError("No structured invoice line items could be extracted")
 
     return {
@@ -207,7 +321,7 @@ def _run_extraction(
     parse_err: Exception | None = None
     try:
         raw_text = raw_bytes.decode("utf-8")
-        parsed = _parse_invoice_text(raw_text)
+        parsed = _parse_invoice_text(raw_text, filename=invoice.filename)
     except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
         parse_err = exc
 
@@ -246,6 +360,13 @@ def _run_extraction(
                 product_id=prod_id,
                 raw_name=raw_name,
                 sku=sku,
+                selling_price=(
+                    round(float(raw_item["selling_price"]), 2)
+                    if raw_item.get("selling_price") is not None
+                    else None
+                ),
+                category=raw_item.get("category"),
+                unit=raw_item.get("unit"),
                 quantity=qty,
                 unit_cost=uc,
                 line_total=lt,
@@ -516,15 +637,31 @@ def confirm_invoice_to_draft_purchases(
 
     created_po_ids: list[int] = []
     for item in payload.items:
-        prod = (
-            db.query(Product)
-            .filter(Product.id == item.product_id, Product.business_id == tenant.business.id)
-            .first()
-        )
-        if prod is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Product #{item.product_id} not found",
+        if item.product_id is not None:
+            prod = (
+                db.query(Product)
+                .filter(Product.id == item.product_id, Product.business_id == tenant.business.id)
+                .first()
+            )
+            if prod is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail=f"Product #{item.product_id} not found",
+                )
+        else:
+            assert item.sku is not None and item.selling_price is not None
+            prod = create_pending_product_for_purchase(
+                db,
+                business_id=tenant.business.id,
+                user_id=tenant.user.id,
+                name=item.raw_name,
+                sku=item.sku,
+                cost_price=float(item.unit_cost),
+                selling_price=float(item.selling_price),
+                category=item.category,
+                unit=item.unit,
+                barcode=item.barcode,
+                low_stock_threshold=item.low_stock_threshold,
             )
 
         unit_cost = _q2(item.unit_cost)
@@ -545,7 +682,7 @@ def confirm_invoice_to_draft_purchases(
         db.flush()
         created_po_ids.append(po.id)
 
-        if item.raw_name.strip():
+        if item.product_id is not None and item.raw_name.strip():
             raw_prod_key = item.raw_name.strip().lower()
             # Only remember the mapping when it is a genuine override (the raw
             # name does not already match the selected product by name/SKU), so

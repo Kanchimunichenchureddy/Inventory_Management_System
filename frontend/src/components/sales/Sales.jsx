@@ -241,21 +241,32 @@ export default function Sales({ refreshKey, activeRole, taxRate = 0, onDataChang
             </button>
           </div>
 
+          <div className="quick-pick-header">
+            <span>Selectable Products ({matchingProducts.length})</span>
+            {products.length > 0 && (
+              <span className="pick-meta">Click any item to add to cart</span>
+            )}
+          </div>
+
           <div className="quick-pick-grid">
-            {matchingProducts.slice(0, 6).map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                className="quick-pick-btn"
-                disabled={p.stock_quantity <= 0}
-                onClick={() => addToCart(p)}
-              >
-                <span className="pick-name">{p.name}</span>
-                <span className="pick-meta">
-                  ${p.selling_price.toFixed(2)} · {p.stock_quantity} left
-                </span>
-              </button>
-            ))}
+            {matchingProducts.length === 0 ? (
+              <p className="empty-text">No matching products found.</p>
+            ) : (
+              matchingProducts.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  className="quick-pick-btn"
+                  disabled={p.stock_quantity <= 0}
+                  onClick={() => addToCart(p)}
+                >
+                  <span className="pick-name">{p.name}</span>
+                  <span className="pick-meta">
+                    ${p.selling_price.toFixed(2)} · {p.stock_quantity} left
+                  </span>
+                </button>
+              ))
+            )}
           </div>
 
           <form className="cart-box" onSubmit={handleCheckout}>

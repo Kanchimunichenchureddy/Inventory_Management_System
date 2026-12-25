@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 import app.models  # noqa: F401 - ensures all SQLAlchemy models are registered before create_all
 from app.core.metrics import metrics_store
-from app.database import Base, engine
+from app.database import Base, engine, ensure_schema_columns
 from app.routers import (
     admin_router,
     ai_insights_router,
@@ -29,6 +29,7 @@ from app.routers import (
 )
 
 Base.metadata.create_all(bind=engine)
+ensure_schema_columns()
 
 app = FastAPI(
     title="Grocery Management System with AI",

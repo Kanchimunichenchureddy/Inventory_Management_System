@@ -1,7 +1,7 @@
 from datetime import datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class ExtractedInvoiceItem(BaseModel):
@@ -10,6 +10,9 @@ class ExtractedInvoiceItem(BaseModel):
     product_id: int | None = None
     raw_name: str
     sku: str | None = None
+    selling_price: float | None = Field(default=None, ge=0)
+    category: str | None = None
+    unit: str | None = None
     quantity: int = Field(ge=1)
     unit_cost: float = Field(ge=0)
     line_total: float = Field(ge=0)
@@ -54,12 +57,29 @@ class InvoiceRetryRequest(BaseModel):
 
 
 class InvoiceConfirmItem(BaseModel):
-    """Human-verified line item converted into a draft Purchase."""
+    """Human-verified line item converted into a draft Purchase (existing or new pending product)."""
 
-    product_id: int = Field(gt=0)
+    product_id: int | None = Field(default=None, gt=0)
     raw_name: str = ""
+    sku: str | None = Field(default=None, max_length=64)
+    selling_price: Decimal | None = Field(default=None, ge=0)
+    category: str = Field(default="General", min_length=1, max_length=80)
+    unit: str = Field(default="pcs", min_length=1, max_length=32)
+    barcode: str | None = Field(default=None, max_length=64)
+    low_stock_threshold: int = Field(default=10, ge=0)
     quantity: int = Field(gt=0)
     unit_cost: Decimal = Field(ge=0)
+
+    @model_validator(mode="after")
+    def validate_new_product_fields(self) -> "InvoiceConfirmItem":
+        if self.product_id is None:
+            if not self.raw_name.strip():
+                raise ValueError("Product name is required for new line items")
+            if not (self.sku or "").strip():
+                raise ValueError("SKU is required for new line items")
+            if self.selling_price is None:
+                raise ValueError("Selling price is required for new line items")
+        return self
 
 
 class InvoiceConfirmRequest(BaseModel):

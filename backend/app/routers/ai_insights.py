@@ -86,7 +86,11 @@ def _compute_store_summary(db: Session, tenant: TenantContext) -> AiSummaryRespo
 
     products = (
         db.query(Product)
-        .filter(Product.business_id == business_id, Product.is_archived.is_(False))
+        .filter(
+            Product.business_id == business_id,
+            Product.is_archived.is_(False),
+            Product.is_pending_receipt.is_(False),
+        )
         .all()
     )
     sales = (

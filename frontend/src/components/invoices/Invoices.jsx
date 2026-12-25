@@ -59,20 +59,29 @@ export default function Invoices({ refreshKey, onDataChanged }) {
       detail.items.length > 0
         ? detail.items.map((item) => ({
             ...item,
-            product_id: item.product_id ? String(item.product_id) : "",
+            product_id: item.product_id ? String(item.product_id) : "__new__",
+            sku: item.sku || "",
+            selling_price:
+              item.selling_price !== null && item.selling_price !== undefined
+                ? String(item.selling_price)
+                : "",
+            category: item.category || "General",
+            unit: item.unit || "pcs",
           }))
-        : products.length > 0
-          ? [
-              {
-                product_id: String(products[0].id),
-                raw_name: "Manual Entry",
-                quantity: 1,
-                unit_cost: products[0].cost_price,
-                confidence: 0.5,
-                low_confidence: true,
-              },
-            ]
-          : []
+        : [
+            {
+              product_id: products.length > 0 ? String(products[0].id) : "__new__",
+              raw_name: "",
+              sku: "",
+              selling_price: "",
+              category: "General",
+              unit: "pcs",
+              quantity: 1,
+              unit_cost: products.length > 0 ? products[0].cost_price : 0,
+              confidence: 0.5,
+              low_confidence: true,
+            },
+          ]
     );
   }
 
@@ -87,6 +96,8 @@ export default function Invoices({ refreshKey, onDataChanged }) {
       onDataChanged();
     } catch (err) {
       setError(err.message);
+    } finally {
+      event.target.value = "";
     }
   }
 
@@ -143,9 +154,21 @@ export default function Invoices({ refreshKey, onDataChanged }) {
   async function handleConfirm(event) {
     event.preventDefault();
     if (!selected || reviewItems.length === 0) return;
-    if (reviewItems.some((item) => !item.product_id)) {
-      setError("Select a product for every line item before confirming.");
-      return;
+    for (const item of reviewItems) {
+      if (!item.product_id) {
+        setError("Select an existing product or '+ Create New Product' for every line item.");
+        return;
+      }
+      if (item.product_id === "__new__") {
+        if (!String(item.raw_name || "").trim() || !String(item.sku || "").trim()) {
+          setError("Product Name and SKU are required for every new product line.");
+          return;
+        }
+        if (item.selling_price === "" || Number(item.selling_price) < 0 || Number.isNaN(Number(item.selling_price))) {
+          setError(`Enter a valid Selling Price for new SKU '${item.sku}'.`);
+          return;
+        }
+      }
     }
     setError("");
     setNotice("");
@@ -154,16 +177,29 @@ export default function Invoices({ refreshKey, onDataChanged }) {
         supplier_id: reviewSupplierId ? Number(reviewSupplierId) : null,
         supplier_name: reviewSupplierName,
         is_paid: false,
-        items: reviewItems.map((item) => ({
-          product_id: Number(item.product_id),
-          raw_name: item.raw_name || "",
-          quantity: Number(item.quantity),
-          unit_cost: Number(item.unit_cost),
-        })),
+        items: reviewItems.map((item) =>
+          item.product_id === "__new__"
+            ? {
+                product_id: null,
+                raw_name: String(item.raw_name).trim(),
+                sku: String(item.sku).trim(),
+                selling_price: Number(item.selling_price),
+                category: String(item.category || "General").trim() || "General",
+                unit: String(item.unit || "pcs").trim() || "pcs",
+                quantity: Number(item.quantity),
+                unit_cost: Number(item.unit_cost),
+              }
+            : {
+                product_id: Number(item.product_id),
+                raw_name: item.raw_name || "",
+                quantity: Number(item.quantity),
+                unit_cost: Number(item.unit_cost),
+              }
+        ),
       });
       setSelected(confirmed);
       setNotice(
-        `Confirmed! Created draft Purchase Order(s): #${confirmed.confirmed_purchase_ids.join(", #")}`
+        `Confirmed! Created draft Purchase Order(s): #${confirmed.confirmed_purchase_ids.join(", #")}. Go to Purchase Orders and click Receive to add them to Products & Inventory.`
       );
       onDataChanged();
     } catch (err) {
@@ -203,7 +239,7 @@ export default function Invoices({ refreshKey, onDataChanged }) {
         <p className="empty-text">Loading invoices...</p>
       ) : invoices.length === 0 ? (
         <p className="empty-text">
-          No invoices uploaded yet. Upload a `.txt`/`.json` invoice or click &quot;Test Sample Invoice&quot;.
+          No invoices uploaded yet. Upload a `.txt`/`.json`/`.csv` or image/PDF invoice, or click &quot;Test Sample Invoice&quot;.
         </p>
       ) : (
         <ul className="invoice-list">
@@ -280,87 +316,193 @@ export default function Invoices({ refreshKey, onDataChanged }) {
             )}
 
             <div className="review-header-fields">
-              <select
-                value={reviewSupplierId}
-                onChange={(e) => setReviewSupplierId(e.target.value)}
-                disabled={selected.status === "confirmed"}
-              >
-                <option value="">Use text supplier name...</option>
-                {suppliers.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
-              <input
-                type="text"
-                placeholder="Supplier name"
-                value={reviewSupplierName}
-                onChange={(e) => setReviewSupplierName(e.target.value)}
-                disabled={selected.status === "confirmed"}
-              />
+              <label className="review-field">
+                <span>Matched Supplier</span>
+                <select
+                  value={reviewSupplierId}
+                  onChange={(e) => setReviewSupplierId(e.target.value)}
+                  disabled={selected.status === "confirmed"}
+                >
+                  <option value="">Use text supplier name...</option>
+                  {suppliers.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="review-field">
+                <span>Supplier Name</span>
+                <input
+                  type="text"
+                  placeholder="Supplier name"
+                  value={reviewSupplierName}
+                  onChange={(e) => setReviewSupplierName(e.target.value)}
+                  disabled={selected.status === "confirmed"}
+                />
+              </label>
             </div>
 
             <div className="review-items">
-              {reviewItems.map((item, idx) => (
-                <div
-                  key={idx}
-                  className={`review-item-row ${item.low_confidence ? "low-conf" : ""}`}
-                >
-                  <div className="item-conf-row">
-                    <span>Raw: {item.raw_name}</span>
-                    <span className={`badge ${item.low_confidence ? "warning" : "success"}`}>
-                      {Math.round(item.confidence * 100)}% conf
-                    </span>
+              {reviewItems.map((item, idx) => {
+                const linePreview = (
+                  (Number(item.quantity) || 0) * (Number(item.unit_cost) || 0)
+                ).toFixed(2);
+                return (
+                  <div
+                    key={idx}
+                    className={`review-item-row ${item.low_confidence ? "low-conf" : ""}`}
+                  >
+                    <div className="item-conf-row">
+                      <span>
+                        <strong>Item #{idx + 1}:</strong> {item.raw_name || "New Line Item"}
+                      </span>
+                      <div className="item-conf-meta">
+                        <span className="line-total-pill">Line Total: ${linePreview}</span>
+                        <span className={`badge ${item.low_confidence ? "warning" : "success"}`}>
+                          {Math.round(item.confidence * 100)}% conf
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="review-item-inputs primary-line-inputs">
+                      <label className="review-field field-wide">
+                        <span>Action / Catalog Product</span>
+                        <select
+                          value={item.product_id}
+                          disabled={selected.status === "confirmed"}
+                          onChange={(e) => {
+                            const next = [...reviewItems];
+                            next[idx] = { ...next[idx], product_id: e.target.value };
+                            setReviewItems(next);
+                          }}
+                        >
+                          <option value="__new__">+ Create New Product (on Receive)</option>
+                          {products.map((p) => (
+                            <option key={p.id} value={String(p.id)}>
+                              {p.name} ({p.sku})
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="review-field">
+                        <span>Quantity *</span>
+                        <input
+                          type="number"
+                          min="1"
+                          placeholder="Qty"
+                          value={item.quantity}
+                          disabled={selected.status === "confirmed"}
+                          onChange={(e) => {
+                            const next = [...reviewItems];
+                            next[idx] = { ...next[idx], quantity: e.target.value };
+                            setReviewItems(next);
+                          }}
+                        />
+                      </label>
+                      <label className="review-field">
+                        <span>Unit Cost ($) *</span>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          placeholder="0.00"
+                          value={item.unit_cost}
+                          disabled={selected.status === "confirmed"}
+                          onChange={(e) => {
+                            const next = [...reviewItems];
+                            next[idx] = { ...next[idx], unit_cost: e.target.value };
+                            setReviewItems(next);
+                          }}
+                        />
+                      </label>
+                    </div>
+
+                    {item.product_id === "__new__" && (
+                      <div className="review-item-inputs new-product-inputs">
+                        <label className="review-field field-wide">
+                          <span>Product Name *</span>
+                          <input
+                            type="text"
+                            placeholder="e.g. Organic Apples"
+                            value={item.raw_name}
+                            disabled={selected.status === "confirmed"}
+                            onChange={(e) => {
+                              const next = [...reviewItems];
+                              next[idx] = { ...next[idx], raw_name: e.target.value };
+                              setReviewItems(next);
+                            }}
+                            required
+                          />
+                        </label>
+                        <label className="review-field">
+                          <span>SKU *</span>
+                          <input
+                            type="text"
+                            placeholder="e.g. APL-001"
+                            value={item.sku}
+                            disabled={selected.status === "confirmed"}
+                            onChange={(e) => {
+                              const next = [...reviewItems];
+                              next[idx] = { ...next[idx], sku: e.target.value };
+                              setReviewItems(next);
+                            }}
+                            required
+                          />
+                        </label>
+                        <label className="review-field">
+                          <span>Selling Price ($) *</span>
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            placeholder="0.00"
+                            value={item.selling_price}
+                            disabled={selected.status === "confirmed"}
+                            onChange={(e) => {
+                              const next = [...reviewItems];
+                              next[idx] = { ...next[idx], selling_price: e.target.value };
+                              setReviewItems(next);
+                            }}
+                            required
+                          />
+                        </label>
+                        <label className="review-field">
+                          <span>Category</span>
+                          <input
+                            type="text"
+                            placeholder="General"
+                            value={item.category}
+                            disabled={selected.status === "confirmed"}
+                            onChange={(e) => {
+                              const next = [...reviewItems];
+                              next[idx] = { ...next[idx], category: e.target.value };
+                              setReviewItems(next);
+                            }}
+                          />
+                        </label>
+                        <label className="review-field">
+                          <span>Unit</span>
+                          <input
+                            type="text"
+                            placeholder="pcs, kg, L"
+                            value={item.unit}
+                            disabled={selected.status === "confirmed"}
+                            onChange={(e) => {
+                              const next = [...reviewItems];
+                              next[idx] = { ...next[idx], unit: e.target.value };
+                              setReviewItems(next);
+                            }}
+                          />
+                        </label>
+                      </div>
+                    )}
                   </div>
-                  <div className="review-item-inputs">
-                    <select
-                      value={item.product_id}
-                      disabled={selected.status === "confirmed"}
-                      onChange={(e) => {
-                        const next = [...reviewItems];
-                        next[idx] = { ...next[idx], product_id: e.target.value };
-                        setReviewItems(next);
-                      }}
-                    >
-                      <option value="" disabled>
-                        Select product...
-                      </option>
-                      {products.map((p) => (
-                        <option key={p.id} value={String(p.id)}>
-                          {p.name} ({p.sku})
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      type="number"
-                      min="1"
-                      value={item.quantity}
-                      disabled={selected.status === "confirmed"}
-                      onChange={(e) => {
-                        const next = [...reviewItems];
-                        next[idx] = { ...next[idx], quantity: e.target.value };
-                        setReviewItems(next);
-                      }}
-                    />
-                    <input
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      value={item.unit_cost}
-                      disabled={selected.status === "confirmed"}
-                      onChange={(e) => {
-                        const next = [...reviewItems];
-                        next[idx] = { ...next[idx], unit_cost: e.target.value };
-                        setReviewItems(next);
-                      }}
-                    />
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
 
-            {selected.status !== "confirmed" && products.length > 0 && (
+            {selected.status !== "confirmed" && reviewItems.length > 0 && (
               <button type="submit" className="primary-btn">
                 Confirm -&gt; Create Draft Purchase(s)
               </button>

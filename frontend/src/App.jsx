@@ -32,23 +32,26 @@ import "./App.css";
 const WORKFLOW_STEPS = [
   {
     step: "1",
-    title: "Setup Catalog",
-    desc: "Organize categories and add products with SKU, cost & selling price.",
-    page: "catalog",
-    sub: "products",
-    cta: "Go to Products",
-    financeOnly: false,
-  },
-  {
-    step: "2",
-    title: "Stock In / Scan Bill",
-    desc: "Upload a supplier receipt for Gemini OCR or receive a Purchase Order.",
+    title: "Purchase / Scan Bill",
+    desc: "Upload a supplier invoice (OCR) or create a Purchase Order with your Selling Price.",
     page: "purchasing",
     sub: "invoices",
     fallbackPage: "inventory",
     fallbackSub: "ledger",
     cta: "Scan Invoice",
     fallbackCta: "Check Stock",
+    financeOnly: true,
+  },
+  {
+    step: "2",
+    title: "Receive into Catalog",
+    desc: "Receive your Purchase Order so products appear automatically in Products & Inventory.",
+    page: "purchasing",
+    sub: "purchases",
+    fallbackPage: "catalog",
+    fallbackSub: "products",
+    cta: "Receive PO",
+    fallbackCta: "View Products",
     financeOnly: true,
   },
   {
@@ -460,13 +463,23 @@ export default function App() {
               >
                 + New POS Sale
               </button>
-              <button
-                type="button"
-                className="quick-action-btn"
-                onClick={() => navigateTo("catalog", "products")}
-              >
-                Add / Edit Products
-              </button>
+              {canManageFinance ? (
+                <button
+                  type="button"
+                  className="quick-action-btn"
+                  onClick={() => navigateTo("purchasing", "purchases")}
+                >
+                  + New Purchase Order
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="quick-action-btn"
+                  onClick={() => navigateTo("catalog", "products")}
+                >
+                  View Products
+                </button>
+              )}
               <button
                 type="button"
                 className="quick-action-btn"

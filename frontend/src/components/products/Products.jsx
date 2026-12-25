@@ -2,10 +2,8 @@ import { useEffect, useState } from "react";
 import { fetchCategories } from "../../api/categories";
 import {
   archiveProduct,
-  createProduct,
   deleteProduct,
   fetchProductCatalog,
-  importProductsCsv,
   restoreProduct,
   updateProduct,
 } from "../../api/products";
@@ -48,15 +46,6 @@ export default function Products({ refreshKey, activeRole, onDataChanged }) {
 
   const [form, setForm] = useState(EMPTY_FORM);
   const [editingId, setEditingId] = useState(null);
-
-  const [showImport, setShowImport] = useState(false);
-  const [csvText, setCsvText] = useState(
-    "name,sku,barcode,category,unit,cost_price,selling_price,stock_quantity,low_stock_threshold\n" +
-      "Bananas,BAN-001,890123456001,Produce,kg,0.90,1.60,40,10\n" +
-      "Whole Milk,MLK-002,890123456002,Dairy,L,1.20,2.10,25,8"
-  );
-  const [importReport, setImportReport] = useState(null);
-  const [importing, setImporting] = useState(false);
 
   const canWrite = activeRole === "owner" || activeRole === "manager";
 
@@ -155,21 +144,16 @@ export default function Products({ refreshKey, activeRole, onDataChanged }) {
       low_stock_threshold: Number(form.low_stock_threshold || 10),
     };
 
+    if (editingId === null) {
+      setSaving(false);
+      return;
+    }
+
     try {
-      if (editingId !== null) {
-        const updated = await updateProduct(editingId, payload);
-        setNotice(`Updated '${updated.name}' successfully.`);
-        setEditingId(null);
-        setForm(EMPTY_FORM);
-      } else {
-        const created = await createProduct(payload);
-        setNotice(`Added '${created.name}' (${created.sku}) to your catalog.`);
-        setForm((prev) => ({
-          ...EMPTY_FORM,
-          category_id: prev.category_id,
-          category: prev.category,
-        }));
-      }
+      const updated = await updateProduct(editingId, payload);
+      setNotice(`Updated '${updated.name}' successfully.`);
+      setEditingId(null);
+      setForm(EMPTY_FORM);
       onDataChanged();
     } catch (err) {
       setError(err.message);
@@ -231,41 +215,6 @@ export default function Products({ refreshKey, activeRole, onDataChanged }) {
     }
   }
 
-  async function handleCsvImport(dryRun) {
-    if (importing) return;
-    setError("");
-    setNotice("");
-    setImporting(true);
-    try {
-      const report = await importProductsCsv({ csv_content: csvText, dry_run: dryRun });
-      setImportReport(report);
-      if (!dryRun && report.created_count > 0) {
-        setNotice(
-          `Imported ${report.created_count} product(s)${
-            report.skipped_count > 0 ? ` (${report.skipped_count} skipped)` : ""
-          }.`
-        );
-        setFilters((prev) => ({ ...prev, page: 1 }));
-        onDataChanged();
-      }
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setImporting(false);
-    }
-  }
-
-  function handleCsvFile(event) {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      setCsvText(String(e.target?.result || ""));
-      setImportReport(null);
-    };
-    reader.readAsText(file);
-  }
-
   const categoryChoices =
     categories.length > 0
       ? categories.map((c) => ({ id: c.id, name: c.name }))
@@ -279,96 +228,30 @@ export default function Products({ refreshKey, activeRole, onDataChanged }) {
     <section className="module-card products-module">
       <div className="module-header">
         <div>
-          <h3>Products Catalog (Add, Edit &amp; Delete)</h3>
+          <h3>Products Catalog (View &amp; Edit)</h3>
           <p className="module-subtitle">
-            Add your grocery items with buying cost, selling price, and starting stock so you can
-            sell them at the counter.
+            New products enter automatically once purchased and received via{" "}
+            <strong>Purchasing &amp; OCR</strong>. Edit prices, archive, or delete items here.
           </p>
         </div>
         <div className="products-header-actions">
           <span className="badge">{catalog.total} products</span>
-          {canWrite && (
-            <button
-              type="button"
-              className="mini-btn"
-              onClick={() => setShowImport((prev) => !prev)}
-            >
-              {showImport ? "Hide CSV Import" : "Bulk CSV Import"}
-            </button>
-          )}
         </div>
       </div>
 
       {error && <div className="module-error">{error}</div>}
       {notice && <div className="module-notice">{notice}</div>}
 
-      {canWrite && showImport && (
-        <div className="csv-import-box">
-          <div className="csv-import-top">
-            <strong>CSV Bulk Import (Preview Before Saving)</strong>
-            <input type="file" accept=".csv,text/csv" onChange={handleCsvFile} />
-          </div>
-          <textarea
-            rows={4}
-            value={csvText}
-            onChange={(e) => {
-              setCsvText(e.target.value);
-              setImportReport(null);
-            }}
-          />
-          <div className="csv-import-actions">
-            <button
-              type="button"
-              className="mini-btn"
-              disabled={importing}
-              onClick={() => handleCsvImport(true)}
-            >
-              {importing ? "Checking..." : "Dry Run Preview"}
-            </button>
-            <button
-              type="button"
-              className="primary-btn"
-              disabled={importing}
-              onClick={() => handleCsvImport(false)}
-            >
-              {importing ? "Importing..." : "Confirm Import"}
-            </button>
-          </div>
-          {importReport && (
-            <div className="import-report">
-              <div>
-                <strong>{importReport.dry_run ? "Dry-Run Report:" : "Import Complete:"}</strong>{" "}
-                Total {importReport.total_rows} · Valid {importReport.valid_rows} · Created{" "}
-                {importReport.created_count} · Skipped {importReport.skipped_count}
-              </div>
-              {importReport.errors.length > 0 && (
-                <ul>
-                  {importReport.errors.map((err, idx) => (
-                    <li key={idx}>
-                      Row {err.row} ({err.sku}): {err.error}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-
-      {canWrite && (
+      {canWrite && editingId !== null && (
         <form
-          className={`products-form-box ${editingId !== null ? "editing" : ""}`}
+          className="products-form-box editing"
           onSubmit={handleSubmit}
         >
           <div className="products-form-title">
-            <strong>
-              {editingId !== null ? `Editing Product: ${form.name || `#${editingId}`}` : "Add New Product"}
-            </strong>
-            {editingId !== null && (
-              <button type="button" className="mini-btn" onClick={cancelEdit}>
-                Cancel Edit
-              </button>
-            )}
+            <strong>Editing Product: {form.name || `#${editingId}`}</strong>
+            <button type="button" className="mini-btn" onClick={cancelEdit}>
+              Cancel Edit
+            </button>
           </div>
 
           <div className="products-form">
@@ -549,7 +432,8 @@ export default function Products({ refreshKey, activeRole, onDataChanged }) {
         <p className="empty-text">Loading products...</p>
       ) : catalog.items.length === 0 ? (
         <p className="empty-text">
-          No products found yet. Fill out &ldquo;Add New Product&rdquo; above to add your first item!
+          No products in your catalog yet. Purchase &amp; receive items under{" "}
+          <strong>Purchasing &amp; OCR</strong> to add them here!
         </p>
       ) : (
         <>
